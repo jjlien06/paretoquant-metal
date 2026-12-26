@@ -234,7 +234,7 @@ def test_save_artifacts_deterministic_and_refuses_nonempty_output(tmp_path):
     assert (hidden / ".keep").read_text() == "keep"
 
 
-def run_script(*args):
+def run_script(*args, script="sweep_profile.py"):
     import os
     import subprocess
     import sys
@@ -243,9 +243,39 @@ def run_script(*args):
     root = Path(__file__).resolve().parents[1]
     env = {**os.environ, "PYTHONPATH": ""}
     return subprocess.run(
-        [sys.executable, "-S", str(root / "scripts" / "sweep_profile.py"), *map(str, args)],
+        [sys.executable, "-S", str(root / "scripts" / script), *map(str, args)],
         cwd=root, env=env, capture_output=True, text=True, check=False,
     )
+
+
+def test_sweep_comparison_checks_plans_and_input_but_allows_count_changes(tmp_path):
+    from paretoquant.sweep import sweep_profile
+
+    profile = tmp_path / "source-profile.json"
+    profile.write_text(json.dumps(fixture_profile()))
+    archive = tmp_path / "sweep.json"
+    baseline = sweep_profile(profile, [0.8, 1.1], [1])
+    baseline["rows"][0]["error"]["message"] = "earlier detection"
+    solution = baseline["rows"][-1]["solution"]
+    solution["states_considered"] += 5
+    archive.write_text(json.dumps(baseline))
+    original = archive.read_bytes()
+    result = run_script(tmp_path, script="compare_sweeps.py")
+    assert result.returncode == 0, result.stderr
+    assert "4 rows matched, 2 feasible" in result.stdout
+    assert "12 -> 7" in result.stdout
+    assert archive.read_bytes() == original
+
+    solution["surrogate_loss"] += 1
+    archive.write_text(json.dumps(baseline))
+    result = run_script(tmp_path, script="compare_sweeps.py")
+    assert result.returncode == 2
+    assert "changed budget, feasibility or plan" in result.stderr
+
+    profile.write_text("{}")
+    result = run_script(tmp_path, script="compare_sweeps.py")
+    assert result.returncode == 2
+    assert "profile differs" in result.stderr
 
 
 def test_memory_budget_floor_is_independent_of_decimal_context(tmp_path):

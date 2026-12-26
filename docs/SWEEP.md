@@ -9,7 +9,7 @@ From the repository root:
 
 ```sh
 python3 -S scripts/sweep_profile.py \
-  --profile artifacts/m2pro-mixed-v2/profile.json \
+  --profile results/portfolio-sweep-0.5b-v1/source-profile.json \
   --output artifacts/portfolio-sweep-0.5b-v1 \
   --memory-fractions .90 .94 .97 1.0 1.03 \
   --latency-factors .9 1.0 1.15 \
@@ -21,6 +21,28 @@ absent or empty; even a hidden file makes it nonempty. Existing artifacts are ne
 overwritten. To reproduce the example after its first run, choose a **new** output
 directory. Exit status is 0 for completed sweeps (including infeasible rows), 1 when
 any row has an allocator error, and 2 for invalid input or output errors.
+
+## Replay both archives
+
+```sh
+python3 -S scripts/compare_sweeps.py
+```
+
+The script reads the checked-in profiles, verifies their hashes, and reuses each
+archive's budget grid and frontier cap. It checks every row's budget and feasibility,
+including each feasible plan's selections and costs. The archives stay unchanged.
+
+| Profile | Frontier cap | Feasible / total | Archived candidates | Current candidates | Change |
+|---|---:|---:|---:|---:|---:|
+| [0.5B](../results/portfolio-sweep-0.5b-v1/sweep.json) | 10,000 | 14 / 30 | 2,065,527 | 1,292,481 | −37.43% |
+| [1.5B](../results/portfolio-sweep-1.5b-v1/sweep.json) | 20,000 | 16 / 30 | 3,289,164 | 2,545,650 | −22.60% |
+
+`states_considered` counts attempted extensions of partial plans, including candidates
+rejected by a budget. Only feasible rows store the count. The allocator now reserves
+the minimum bytes needed for every remaining unit, so prefixes that cannot fit a
+complete solution drop out before the frontier cap. This can also identify infeasibility
+at an earlier unit. These are counts of search operations. The replay measures neither
+wall-clock speed nor GPU throughput.
 
 ## Budgets and scope
 

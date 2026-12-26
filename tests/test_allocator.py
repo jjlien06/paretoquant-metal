@@ -130,6 +130,19 @@ def test_frontier_overflow_raises_instead_of_claiming_approximation_is_exact():
     assert allocate([unit], 3, max_states=3).exact is True
 
 
+def test_unfinishable_prefixes_do_not_consume_frontier_capacity():
+    # All three prefixes fit in isolation. Only one leaves enough room for b and c.
+    a = Unit("a", tuple(Option(f"q{i}", i, i, 0.0, 6 - i) for i in (3, 4, 6)))
+    b = Unit("b", (Option("large", 6, 8, 0.0, 0), Option("small", 3, 4, 0.0, 1)))
+    c = Unit("c", (Option("fixed", 4, 2, 0.0, 0),))
+    plan = allocate([c, a, b], 9, max_states=1)
+    assert plan.choices == {"a": a.options[0], "b": b.options[1], "c": c.options[0]}
+    assert plan.memory_bytes == 9
+    assert plan.states_considered == 6
+    with pytest.raises(InfeasibleBudget):
+        allocate([a, b, c], 8, max_states=1)
+
+
 def test_ties_use_loss_latency_memory_then_labels_in_sorted_unit_order():
     options = (
         Option("a", 4, 2, 0.0, 0.0),

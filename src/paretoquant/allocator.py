@@ -149,6 +149,11 @@ def allocate(
     latency_budget_ms: float | None = None,
     max_states: int = 10000,
 ) -> Plan:
+    """Minimize additive loss for one option per unit under both hard budgets.
+
+    Return an exact plan or raise InfeasibleBudget or FrontierOverflow. Ties
+    prefer lower latency, then fewer bytes, then labels in unit-name order.
+    """
     _integer(memory_budget_bytes, "memory_budget_bytes")
     _integer(max_states, "max_states", 1)
     if latency_budget_ms is not None:
@@ -158,15 +163,25 @@ def allocate(
     frontier = [Plan({}, 0, 0.0, 0.0, True, 0)]
     considered = 0
     units = tuple(sorted(units, key=lambda unit: unit.name))
+    # Reserve the cheapest possible completion before applying the frontier cap.
+    # Byte counts are exact integers. A regrouped sum of float latencies could
+    # round differently and incorrectly reject a plan on the budget boundary.
+    minimum_bytes = []
+    for unit in units:
+        if not unit.options:
+            raise InfeasibleBudget(f"No options for unit {unit.name!r}")
+        minimum_bytes.append(min(option.memory_bytes for option in unit.options))
+    prefix_budget = memory_budget_bytes - sum(minimum_bytes)
     for position, unit in enumerate(units):
+        prefix_budget += minimum_bytes[position]
         candidates = []
         for state in frontier:
             for option in unit.options:
                 considered += 1
                 memory = state.memory_bytes + option.memory_bytes
-                latency = state.latency_ms + option.latency_ms
-                if memory > memory_budget_bytes:
+                if memory > prefix_budget:
                     continue
+                latency = state.latency_ms + option.latency_ms
                 if latency_budget_ms is not None and latency > latency_budget_ms:
                     continue
                 loss = state.loss + option.loss

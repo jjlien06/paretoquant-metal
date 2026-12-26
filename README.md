@@ -1,10 +1,39 @@
 # ParetoQuant-Metal
 
-Hardware-aware mixed-precision LLM quantization and fused Metal decode kernels for Apple Silicon.
+ParetoQuant chooses how many bits to spend on each pair of feed-forward projections,
+then checks whether a fused Metal kernel actually beats stock MLX on that shape.
+A separate runtime splits a 27B model between two 16 GB Macs over Thunderbolt.
 
-An ML systems project: calibration, a constrained precision allocator, packed GPU kernels,
-shape-specific launch tuning, model serialization, and reproducible end-to-end measurements.
-Built on MLX/MLX-LM; this is not a new model or a claim to have invented mixed precision.
+| Experiment | Measured result | Tradeoff |
+|---|---|---|
+| [Multi-token prediction](results/qwen38-broad-v1/README.md) on Qwen3.8-27B | **1.429×** warm decode throughput and **1.128×** whole-request speed vs. native two-Mac decoding | Five of 18 cases finished more slowly because of prompt processing. |
+| [Overlapping prompt processing](results/qwen38-prefill-overlap-v1/suite-noncritical-v1-1792272946165796000/README.md) on the same model | **34.1–39.5%** less time to first token across six long prompts vs. serialized prefill | Short requests took 0.05–0.60% longer. |
+| [Mixed precision](#parameter-storage-and-held-out-quality) on Qwen2.5-0.5B and 1.5B | **6.27–6.34%** fewer parameter bytes vs. uniform 4-bit | Perplexity rose **8.9–11.1%** on the WikiText-2 test prefix. |
+
+The two-Mac experiments used unchanged 4-bit weights and two measured pairs per
+case. Generated token IDs matched the controls. Each row uses its own baseline.
+
+### Try the allocator on a CPU
+
+From a checkout with Python 3.11+, replay the saved M2 Pro profile using only the
+standard library. This solves for precision and backend choices without loading a model.
+
+```sh
+python3 -S scripts/sweep_profile.py \
+  --profile results/portfolio-sweep-0.5b-v1/source-profile.json \
+  --memory-fractions .94 .97 1 --latency-factors 1 \
+  --output artifacts/first-sweep
+```
+
+Expect four feasible plans and two infeasible budgets. Inspect the choices in
+`sweep.json` and the tradeoffs in `frontier.svg`. Use a fresh output directory on reruns.
+
+Run `python3 -S scripts/compare_sweeps.py` to replay both full archived grids.
+Reserving space for remaining layers cut candidate counts by **37.43% on 0.5B**
+and **22.60% on 1.5B** across feasible rows. All 60 feasibility decisions and
+30 exact plans matched. These counts measure [allocator search work](docs/SWEEP.md#replay-both-archives).
+
+[Allocator](src/paretoquant/allocator.py) · [Packed Metal kernel](src/paretoquant/kernels/gate_up_packed.metal) · [Two-Mac runtime and benchmark](benchmarks/qwen38/README.md) · [Apple Silicon setup](#quick-start)
 
 ## Two-Mac Qwen3.8-27B workload benchmark
 
@@ -80,7 +109,7 @@ Raw rank receipts/logs over 50 MB are published as release assets
 paths and SHA-256 are in the manifests
 ([1](results/LARGE-RAW-EVIDENCE-MANIFEST.json), [2](results/LARGE-RAW-EVIDENCE-MANIFEST-2026-11-05.json)).
 
-## Verified results, not projections
+## Single-Mac quantization and decoding
 
 Measured on an Apple M2 Pro with 16 GB unified memory using Qwen2.5-0.5B-Instruct
 and Qwen2.5-1.5B-Instruct. Precision allocation and custom-kernel dispatch are separate:
@@ -421,8 +450,7 @@ Both isolated benchmark paths are compiled; the fused backend is admitted only a
 validation and a fresh timing split exceeds a 5% heuristic margin. That margin is not a
 statistical significance test. End-to-end replay checks whether local gains survive integration.
 
-Design and interpretation: [`docs/DESIGN.md`](docs/DESIGN.md).
-Resume wording and interview preparation: [`docs/RESUME.md`](docs/RESUME.md).
+[Design and interpretation](docs/DESIGN.md) · [Measurement ledger](docs/MEASUREMENTS.md)
 
 ## Scope and next experiments
 
