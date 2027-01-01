@@ -1,4 +1,6 @@
-# ParetoQuant-Metal
+# bimetal
+
+Formerly ParetoQuant-Metal. The Python package and CLI are still named `paretoquant`.
 
 ParetoQuant chooses how many bits to spend on each pair of feed-forward projections,
 then checks whether a fused Metal kernel actually beats stock MLX on that shape.
